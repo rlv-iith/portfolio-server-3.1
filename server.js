@@ -60,27 +60,36 @@ function getAuth() {
   });
 }
 
-// Tab 1: Visits — columns: timestamp | role | ip | city | country | isp | browser | os | referrer
-async function appendVisit({ role, ip, city, country, isp, browser, os, referrer, timestamp }) {
+// Tab 1: Visits — columns: timestamp | role | ip | city | country | isp | browser | os | device | referrer
+async function appendVisit({ role, ip, city, country, isp, browser, os, device, referrer, timestamp }) {
   const client = await getAuth().getClient();
   const sheets = google.sheets({ version: 'v4', auth: client });
   await sheets.spreadsheets.values.append({
     spreadsheetId: secrets.SHEET_ID,
     range: 'Visits!A1',
     valueInputOption: 'RAW',
-    requestBody: { values: [[timestamp, role, ip, city, country, isp, browser, os, referrer]] },
+    requestBody: { values: [[timestamp, role, ip, city, country, isp, browser, os, device, referrer]] },
   });
 }
 
-// Tab 2: Behavior — columns: timestamp | session_id | sections_json | scroll_depth | cursor_quadrant
-async function appendBehavior({ timestamp, session_id, sections_json, scroll_depth, cursor_quadrant }) {
+// Tab 2: Behavior — columns: timestamp | session_id | screen | color_scheme | local_hour | returning |
+//                            session_duration_ms | page_load_ms | idle_time_ms |
+//                            sections_json | scroll_depth | cursor_quadrant | events_json
+async function appendBehavior({ timestamp, session_id, screen, color_scheme, local_hour, returning,
+  session_duration_ms, page_load_ms, idle_time_ms, sections_json, scroll_depth, cursor_quadrant, events_json }) {
   const client = await getAuth().getClient();
   const sheets = google.sheets({ version: 'v4', auth: client });
   await sheets.spreadsheets.values.append({
     spreadsheetId: secrets.SHEET_ID,
     range: 'Behavior!A1',
     valueInputOption: 'RAW',
-    requestBody: { values: [[timestamp, session_id, sections_json, scroll_depth, cursor_quadrant]] },
+    requestBody: {
+      values: [[
+        timestamp, session_id, screen, color_scheme, local_hour, returning,
+        session_duration_ms, page_load_ms, idle_time_ms,
+        sections_json, scroll_depth, cursor_quadrant, events_json,
+      ]],
+    },
   });
 }
 
@@ -98,6 +107,7 @@ app.post('/log', async (req, res) => {
   const ua = new UAParser(req.headers['user-agent']).getResult();
   const browser = `${ua.browser.name || 'Unknown'} ${ua.browser.version || ''}`.trim();
   const os = `${ua.os.name || 'Unknown'} ${ua.os.version || ''}`.trim();
+  const device = ua.device.type || 'desktop';
   const referrer = req.headers['referer'] || 'Direct';
   const timestamp = new Date().toISOString();
 
@@ -110,7 +120,7 @@ app.post('/log', async (req, res) => {
   } catch (_) {}
 
   try {
-    await appendVisit({ role, ip, city, country, isp, browser, os, referrer, timestamp });
+    await appendVisit({ role, ip, city, country, isp, browser, os, device, referrer, timestamp });
     fireWebhook({ role, location: `${city}, ${country} | ISP: ${isp}`, browser, os, time: timestamp });
     res.json({ ok: true });
   } catch (err) {
@@ -121,16 +131,37 @@ app.post('/log', async (req, res) => {
 
 // POST /track — called on page unload; logs behavioral analytics
 app.post('/track', async (req, res) => {
-  const { session_id = '', sections = {}, scrollDepth = 0, cursorQuadrant = '' } = req.body;
+  const {
+    session_id = '',
+    screen = '',
+    colorScheme = '',
+    localHour = -1,
+    returning = false,
+    sessionDuration = 0,
+    pageLoadMs = 0,
+    idleTime = 0,
+    sections = {},
+    scrollDepth = 0,
+    cursorQuadrant = '',
+    events = [],
+  } = req.body;
   const timestamp = new Date().toISOString();
 
   try {
     await appendBehavior({
       timestamp,
       session_id,
+      screen,
+      color_scheme: colorScheme,
+      local_hour: localHour,
+      returning,
+      session_duration_ms: sessionDuration,
+      page_load_ms: pageLoadMs,
+      idle_time_ms: idleTime,
       sections_json: JSON.stringify(sections),
       scroll_depth: scrollDepth,
       cursor_quadrant: cursorQuadrant,
+      events_json: JSON.stringify(events),
     });
     res.json({ ok: true });
   } catch (err) {
